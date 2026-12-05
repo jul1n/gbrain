@@ -48,6 +48,7 @@ import { hostedOptionMuted, hostedOptionNotice, writeHostedOption } from '../cor
 import { writeJsonDocument } from '../core/cli-force-exit.ts';
 import { configDir, gbrainPath, isThinClient, loadConfig, loadConfigFileOnly, type GBrainConfig } from '../core/config.ts';
 import { absoluteGbrainBin, resolveGbrainBin } from '../core/gbrain-bin.ts';
+import { isHostAbsolutePath } from '../core/path-confine.ts';
 import { exitCodeForCode } from '../core/error-catalogue.ts';
 import { parseStdioMemberFlag } from '../core/stdio-member-flag.ts';
 import { isRegistrationSurface, isValidName, PLUGIN_SURFACE, profileFlags, registeredAdvertise, registeredSurface, registrationAdvertise, registrationProfile, sameProfile, shellQuote, STARTER_PROFILE, stdioServeArgv, type RegistrationProfile } from '../core/mcp-registration.ts';
@@ -291,7 +292,7 @@ function parseFlags(args: string[]): SetupFlags | string {
   if (typeof noSuggestion === 'string') return noSuggestion;
   if (layout.brain && (!['claude-code', 'codex'].includes(positionals[0] ?? '') || args.includes('--instructions-only') || args.includes('--remove'))) return '--shape shapes the brain behind gbrain setup claude-code or codex (not --instructions-only or --remove); nothing was written';
   const workspace = value('--workspace');
-  if (workspace !== undefined && !workspace.startsWith('/') && !workspace.startsWith('~')) return '--workspace needs an absolute path';
+  if (workspace !== undefined && !isHostAbsolutePath(workspace) && !workspace.startsWith('~')) return '--workspace needs an absolute path';
   const flagLoading = value('--skill-loading');
   if (flagLoading !== undefined && flagLoading !== 'resolve' && flagLoading !== 'shadow' && !isSkillLoading(flagLoading)) return `unknown --skill-loading '${flagLoading}'; pass off, spring, resolve or (openclaw) shadow`;
   const envLoading = process.env[SKILL_LOADING_ENV]?.trim();
@@ -1190,9 +1191,10 @@ function describeInstructions(o: BrainFirstOutcome, dryRun: boolean): string {
 
 /** Whom the brain behind this launcher serves, for the shared-token warning; null when it cannot be read (the warning stays on). */
 function exposureServesVia(launcher: string | null | undefined): ExposureServes {
-  if (!launcher || !launcher.startsWith('/')) return null;
+  const native = absoluteGbrainBin(launcher ?? null);
+  if (!native) return null;
   try {
-    const read = readServesStatus(launcher);
+    const read = readServesStatus(native);
     return 'status' in read ? read.status.serves : null;
   } catch {
     return null;
@@ -1201,8 +1203,8 @@ function exposureServesVia(launcher: string | null | undefined): ExposureServes 
 
 /** --serves several on the instructions alone: the brain must serve several people and its stdio server be bound. */
 function servesBound(flags: SetupFlags): boolean {
-  const launcher = flags.gbrainBin ?? resolveGbrainBin();
-  const read = launcher && launcher.startsWith('/') ? readServesStatus(launcher) : null;
+  const launcher = absoluteGbrainBin(flags.gbrainBin ?? resolveGbrainBin());
+  const read = launcher ? readServesStatus(launcher) : null;
   const ok = !!read && 'status' in read && read.status.serves === 'several' && !!read.status.stdio_member;
   if (!ok) process.stderr.write('gbrain setup: --serves several: this brain does not serve several people with a bound stdio server, so the instructions keep the one-person scoping lines.\n');
   return ok;
